@@ -1,0 +1,1229 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SWMM人孔管線歷線分析工具</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        /* 調整圖表容器高度，適應下方較寬的空間 */
+        #chartContainer {
+            height: 50vh; 
+            min-height: 350px;
+            width: 100%;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+            background-color: #fff;
+            padding: 1rem;
+        }
+        .step-header {
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: #4f46e5;
+            margin-bottom: 0.75rem;
+            border-bottom: 2px solid #e0e7ff;
+            padding-bottom: 5px;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <div class="container">
+        <h1 class="text-3xl font-bold text-center text-indigo-700 mb-6">
+            SWMM 人孔/管線 歷線分析工具
+        </h1>
+        
+        <div id="message" class="mb-4 p-3 rounded-lg text-sm transition duration-300 bg-blue-100 text-blue-800">
+            請點擊 STEP 1 上傳您的 CSV 歷線數據檔案 (可多個)。
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
+            
+            <div class="bg-white p-6 rounded-lg shadow-lg">
+                <h2 class="step-header">1. 上傳 CSV 數據檔案</h2>
+                <input type="file" id="fileInput" multiple accept=".csv" class="w-full text-sm text-gray-700 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer">
+                <p id="fileStatus" class="mt-2 text-xs text-green-600">等待檔案上傳...</p>
+            </div>
+
+            <div class="bg-white p-6 rounded-lg shadow-lg space-y-3">
+                <h2 class="step-header">2. 選擇人孔/管線 ID (可多選)</h2>
+                
+                <div class="flex justify-between items-center">
+                    <label class="block text-sm font-medium text-gray-700">選擇人孔 ID (Junction)</label>
+                    <button id="deselectJunctionButton" onclick="deselectAllIDs('Junction')" disabled class="px-2 py-0.5 bg-red-100 text-red-700 text-xs font-medium rounded-full hover:bg-red-200 disabled:opacity-50 transition">取消全選</button>
+                </div>
+                <select id="junctionSelect" multiple size="5" disabled class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md opacity-50 cursor-not-allowed" onchange="handleElementSelect('Junction')">
+                    <option value="" disabled selected>請先上傳檔案...</option>
+                </select>
+                
+                <div class="flex justify-between items-center">
+                    <label class="block text-sm font-medium text-gray-700">選擇管線 ID (Conduit)</label>
+                    <button id="deselectConduitButton" onclick="deselectAllIDs('Conduit')" disabled class="px-2 py-0.5 bg-red-100 text-red-700 text-xs font-medium rounded-full hover:bg-red-200 disabled:opacity-50 transition">取消全選</button>
+                </div>
+                <select id="conduitSelect" multiple size="5" disabled class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md opacity-50 cursor-not-allowed" onchange="handleElementSelect('Conduit')">
+                    <option value="" disabled selected>請先上傳檔案...</option>
+                </select>
+            </div>
+
+            <div class="bg-white p-6 rounded-lg shadow-lg">
+                <h2 class="step-header">3. 顯示所有颱風數據 (搜尋)</h2>
+                <input type="text" id="allTyphoonSearchInput" placeholder="輸入颱風名、編號或 ID 進行篩選..." disabled class="mt-1 block w-full shadow-sm sm:text-sm border-gray-300 rounded-md p-2 opacity-50 cursor-not-allowed" oninput="filterAllTyphoons()">
+                <div id="allTyphoonCheckboxes" class="mt-3 max-h-80 overflow-y-auto space-y-1 p-2 border border-gray-200 rounded-md">
+                    <p class="text-gray-400">請先選擇人孔或管線 ID</p>
+                </div>
+            </div>
+
+            <div class="bg-white p-6 rounded-lg shadow-lg">
+                <h2 class="step-header">4. 依年份/回歸週期篩選</h2>
+                <select id="yearSelect" disabled class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md opacity-50 cursor-not-allowed" onchange="handleYearSelect()">
+                    <option value="" disabled selected>請先選擇元件 ID...</option>
+                </select>
+
+                <div class="flex justify-between items-center mt-3">
+                    <span class="text-sm font-medium text-gray-700" id="yearSelectionLabel">所選年份/週期數據：</span>
+                    <button id="selectYearAllButton" disabled onclick="toggleSelectYearAll()" class="px-3 py-1 bg-green-100 text-green-700 text-xs font-medium rounded-full hover:bg-green-200 disabled:opacity-50 transition">
+                        全選/全不選
+                    </button>
+                </div>
+
+                <div id="yearTyphoonCheckboxes" class="mt-3 max-h-60 overflow-y-auto space-y-1 p-2 border border-gray-200 rounded-md">
+                    <p class="text-gray-400">請在 4. 選擇年份/回歸週期</p>
+                </div>
+            </div>
+            
+        </div>
+        
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+            <div class="md:col-span-1 bg-white p-6 rounded-lg shadow-lg">
+                <h2 class="step-header">5. 繪圖與工具</h2>
+                <div class="flex flex-col space-y-3">
+                     <button id="drawChartButton" onclick="updateChart()" disabled class="w-full py-2 px-4 bg-indigo-600 text-white font-semibold rounded-lg shadow-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-50 transition">
+                        繪製選取的歷線圖
+                    </button>
+                    <button id="toggleDataLabelsButton" onclick="toggleDataLabels()" disabled class="w-full py-2 px-4 bg-gray-200 text-gray-700 font-semibold rounded-lg shadow-md hover:bg-gray-300 focus:outline-none disabled:opacity-50 transition">
+                        顯示/隱藏 數值 
+                    </button>
+                </div>
+            </div>
+
+            <div class="md:col-span-2 bg-white p-6 rounded-lg shadow-lg">
+                <div id="chartContainer">
+                    <canvas id="timeSeriesChart"></canvas>
+                </div>
+            </div>
+            
+        </div>
+    </div>
+
+    <script>
+        // 註冊 DataLabels 插件
+        Chart.register(ChartDataLabels);
+
+        let myChart;
+        let parsedData = { 'Junction': {}, 'Conduit': {} };        
+        let timeLabels = []; 
+        let availableYears = new Set(); // 儲存實際年份 (e.g., '2024') 或回歸週期代碼 (e.g., 'RP01')
+        
+        // 關鍵：這兩個陣列獨立儲存狀態，確保人孔和管線的選取不會互相干擾
+        let currentSelectedJunctionIDs = []; 
+        let currentSelectedConduitIDs = [];
+        
+        let isDataLabelsVisible = true; 
+
+        const START_YEAR_RANGE = 1958;  
+        const END_YEAR_RANGE = 2025;    
+        const TIME_STEPS = 24;
+        const MIN_VALID_DATA_POINTS = 5; 
+
+        // === 新增的回歸週期映射常數 ===
+        const RETURN_PERIOD_MAP = {
+            '01': '常態分布頻率 5 年回歸週期',
+            '02': '皮爾遜第 III 型分析 10 年回歸週期',
+            '03': '皮爾遜第 III 型分析 25 年回歸週期',
+            '04': '對數常態分布 50 年回歸週期',
+            '05': '極端值第 I 型 100 年回歸週期',
+            '06': '極端值第 I 型 200 年回歸週期'
+        };
+
+        const FRONT_REAR_MAP = {
+            '6666': '前', // 前鋒
+            '7777': '中', // 中鋒
+            '8888': '後'  // 後鋒
+        };
+
+        // DOM 元素快取
+        const messageElement = document.getElementById('message');
+        const fileInput = document.getElementById('fileInput');
+        const junctionSelect = document.getElementById('junctionSelect');
+        const conduitSelect = document.getElementById('conduitSelect');
+        const deselectJunctionButton = document.getElementById('deselectJunctionButton');
+        const deselectConduitButton = document.getElementById('deselectConduitButton');
+        const yearSelect = document.getElementById('yearSelect');  
+        const allTyphoonSearchInput = document.getElementById('allTyphoonSearchInput');
+        const allTyphoonCheckboxesContainer = document.getElementById('allTyphoonCheckboxes');
+        const yearTyphoonCheckboxesContainer = document.getElementById('yearTyphoonCheckboxes');
+        const selectYearAllButton = document.getElementById('selectYearAllButton');
+        const drawChartButton = document.getElementById('drawChartButton');
+        const toggleDataLabelsButton = document.getElementById('toggleDataLabelsButton');
+        const fileStatusElement = document.getElementById('fileStatus');
+        
+        // -----------------------------------------------------------
+        // 工具函數 (回歸週期判斷)
+        // -----------------------------------------------------------
+
+        /**
+         * 判斷颱風 ID 是否為回歸週期格式，並提取資訊。
+         * @param {string} typhoonID - 颱風 ID 欄位的內容。
+         * @returns {object|null} 包含 groupKey, rpComponent, baseLabel 的物件，或 null。
+         */
+        function getReturnPeriodInfo(typhoonID) {
+            // 檢查是否為 6 碼的 回歸週期 (RP) 格式
+            if (typhoonID && typhoonID.length === 6 && !isNaN(typhoonID)) {
+                const frontRearCode = typhoonID.substring(0, 4);
+                const rpCode = typhoonID.substring(4, 6);
+                
+                if (FRONT_REAR_MAP[frontRearCode] && RETURN_PERIOD_MAP[rpCode]) {
+                    // 符合回歸週期格式
+                    return {
+                        groupKey: `RP${rpCode}`, // 統一使用 RPXX 作為分組鍵
+                        rpComponent: FRONT_REAR_MAP[frontRearCode], // 鋒面 ('前', '中', '後')
+                        baseLabel: RETURN_PERIOD_MAP[rpCode] // 基礎標籤
+                    };
+                }
+            }
+            
+            // 嘗試解析為實際年份 (適用於 6 碼或更長的颱風編號，例如 201905)
+            if (typhoonID && typhoonID.length >= 4 && !isNaN(parseInt(typhoonID.substring(0, 4)))) {
+                const year = typhoonID.substring(0, 4);
+                const yearInt = parseInt(year);
+                if (yearInt >= START_YEAR_RANGE && yearInt <= END_YEAR_RANGE) {
+                    // 實際年份
+                    return { groupKey: year, rpComponent: null, baseLabel: null };
+                }
+            }
+            
+            return null; // 不是已知的格式
+        }
+        
+        function setSelectState(element, isEnabled) {
+            let associatedButton;
+            if (element.id === 'junctionSelect') associatedButton = deselectJunctionButton;
+            if (element.id === 'conduitSelect') associatedButton = deselectConduitButton;
+
+            element.disabled = !isEnabled;
+            if (isEnabled) {
+                element.classList.remove('opacity-50', 'cursor-not-allowed');
+                element.classList.add('cursor-pointer');
+                // 確保啟用時，Step 3/4 的輸入框和下拉選單不是半透明的
+                if (element.id === 'allTyphoonSearchInput' || element.id === 'yearSelect') {
+                    element.classList.remove('opacity-50');
+                }
+            } else {
+                element.classList.add('opacity-50', 'cursor-not-allowed');
+                element.classList.remove('cursor-pointer');
+            }
+
+            if (associatedButton) {
+                associatedButton.disabled = !isEnabled;
+            }
+        }
+
+        function showMessage(text, type = 'info') {
+            messageElement.textContent = text;
+            messageElement.className = 'mb-4 p-3 rounded-lg text-sm transition duration-300';
+            messageElement.classList.remove('hidden');
+            if (type === 'error') {
+                messageElement.classList.add('bg-red-100', 'text-red-800');
+            } else if (type === 'success') {
+                messageElement.classList.add('bg-green-100', 'text-green-800');
+            } else {
+                messageElement.classList.add('bg-blue-100', 'text-blue-800');
+            }
+        }
+        
+        function resetAfterIdDeselect() {
+            setSelectState(yearSelect, false);
+            setSelectState(allTyphoonSearchInput, false);
+            setSelectState(selectYearAllButton, false); 
+            setSelectState(drawChartButton, false);
+            setSelectState(toggleDataLabelsButton, false);
+            
+            yearSelect.innerHTML = '<option value="" disabled selected>請先選擇元件 ID...</option>';
+            allTyphoonCheckboxesContainer.innerHTML = '<p class="text-gray-400">請先選擇人孔或管線 ID</p>';
+            yearTyphoonCheckboxesContainer.innerHTML = '<p class="text-gray-400">請在 4. 選擇年份/回歸週期</p>';
+            if (myChart) myChart.destroy();
+            showMessage('請選擇元件 ID 以開始分析。', 'info');
+        }
+        
+        function deselectAllIDs(elementType) {
+            const selectElement = elementType === 'Junction' ? junctionSelect : conduitSelect;
+            
+            Array.from(selectElement.options).forEach(option => {
+                option.selected = false;
+            });
+
+            if (elementType === 'Junction') {
+                currentSelectedJunctionIDs = [];
+            } else {
+                currentSelectedConduitIDs = [];
+            }
+
+            // 觸發更新，保留另一個元件的選擇狀態
+            handleElementSelect(elementType); 
+            
+            const typeText = elementType === 'Junction' ? '人孔' : '管線';
+            showMessage(`已取消勾選所有 ${typeText} ID。請重新選擇。`, 'info');
+        }
+        
+        function detectDelimiter(lines) {
+            const line2 = lines[1] || '';
+            if (line2.split(',').length >= 3) return ',';
+            if (line2.split('\t').length >= 3) return '\t';
+            return ','; 
+        }
+
+        function setTimeLabels() {
+             if (timeLabels.length === 0) {
+                for (let i = 1; i <= TIME_STEPS; i++) {
+                     const hour = i === TIME_STEPS ? '00' : (i < 10 ? '0' + i : i.toString());
+                     timeLabels.push(`${hour}:00`);
+                }
+            }
+        }
+        
+        function getRandomColor(alpha = 1) {
+            const r = Math.floor(Math.random() * 255);
+            const g = Math.floor(Math.random() * 255);
+            const b = Math.floor(Math.random() * 255);
+            return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        }
+
+
+        function parseLongFormat(lines, delimiter, elementType) {
+            // **修正**：假設長格式的欄位順序與寬格式相同 (Name, ID, Element...)
+            const TYPHOON_NAME_COL = 0; // 颱風名
+            const TYPHOON_ID_COL = 1;   // 颱風編號 (ID)
+            const ELEMENT_ID_COL = 2;   // 人孔/管線 ID
+            const TIME_STEP_COL = 3;    // 時間步 (1-24)
+            const VALUE_COL = 5;        // 數值 (假設在第 6 欄)
+            
+            const dataMap = parsedData[elementType];
+            let elementIDs = new Set(); 
+            const tempSeriesMap = {}; 
+
+            for (let i = 1; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (!line) continue;
+                
+                const cols = line.split(delimiter).map(c => c.trim()); 
+                if (cols.length < VALUE_COL + 1 || isNaN(parseFloat(cols[VALUE_COL]))) continue; 
+
+                const typhoonID = cols[TYPHOON_ID_COL];
+                const typhoonName = cols[TYPHOON_NAME_COL];
+                const elementID = cols[ELEMENT_ID_COL];
+                const timeStepIndex = parseInt(cols[TIME_STEP_COL]); // 1-24
+                const value = parseFloat(cols[VALUE_COL]); // Head (m) / Value
+                
+                if (!elementID || isNaN(timeStepIndex) || timeStepIndex < 1 || timeStepIndex > TIME_STEPS) continue;
+
+                // --- 颱風 ID 解析邏輯 ---
+                const rpInfo = getReturnPeriodInfo(typhoonID);
+                if (!rpInfo) continue; 
+                
+                const groupKey = rpInfo.groupKey;
+                const rpComponent = rpInfo.rpComponent;
+                
+                availableYears.add(groupKey);
+                
+                const typhoonKey = `${typhoonName}_${typhoonID}_${groupKey}`; 
+                const seriesKey = `${elementID}_${typhoonKey}`; 
+                // --- 結束颱風 ID 解析邏輯 ---
+
+                elementIDs.add(elementID);
+                
+                if (!tempSeriesMap[seriesKey]) {
+                    const timeSeries = Array(TIME_STEPS).fill(null); 
+                    const existingData = dataMap[elementID] ? dataMap[elementID][typhoonKey] : null;
+
+                    tempSeriesMap[seriesKey] = {
+                        typhoonName: typhoonName,
+                        typhoonID: typhoonID,
+                        timeSeries: timeSeries,
+                        groupKey: groupKey, 
+                        rpComponent: rpComponent, 
+                        color: existingData ? existingData.color : getRandomColor(1), 
+                        isChecked: existingData ? existingData.isChecked : false,    
+                        elementType: elementType,
+                        elementID: elementID 
+                    };
+                }
+                
+                const dataIndex = timeStepIndex - 1;
+                if (!isNaN(value)) {
+                    tempSeriesMap[seriesKey].timeSeries[dataIndex] = value;
+                }
+            }
+            
+            Object.values(tempSeriesMap).forEach(dataObj => {
+                const elementID = dataObj.elementID;
+                const typhoonKey = `${dataObj.typhoonName}_${dataObj.typhoonID}_${dataObj.groupKey}`; 
+                
+                const validDataCount = dataObj.timeSeries.filter(v => v !== null).length;
+                if (validDataCount < MIN_VALID_DATA_POINTS) {
+                    return; 
+                } 
+
+                if (!dataMap[elementID]) dataMap[elementID] = {};
+                dataMap[elementID][typhoonKey] = dataObj;
+            });
+            
+            return Array.from(elementIDs);
+        }
+
+        function parseWideFormat(lines, delimiter, elementType) {
+            const TYPHOON_NAME_COL = 0;
+            const TYPHOON_ID_COL = 1;
+            const ELEMENT_ID_COL = 2;
+            const VALUE_START_COL = 3;
+            
+            const dataMap = parsedData[elementType];
+            let elementIDs = new Set(); 
+
+            for (let i = 1; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (!line) continue;
+                
+                const cols = line.split(delimiter).map(c => c.trim()); 
+                if (cols.length < TIME_STEPS + 3) continue;
+
+                const typhoonName = cols[TYPHOON_NAME_COL];
+                const typhoonID = cols[TYPHOON_ID_COL];
+                const elementID = cols[ELEMENT_ID_COL];
+                
+                if (!elementID) continue;
+                
+                // --- 颱風 ID 解析邏輯 ---
+                const rpInfo = getReturnPeriodInfo(typhoonID);
+                if (!rpInfo) continue; 
+
+                const groupKey = rpInfo.groupKey;
+                const rpComponent = rpInfo.rpComponent;
+                
+                availableYears.add(groupKey);
+                
+                const typhoonKey = `${typhoonName}_${typhoonID}_${groupKey}`; 
+                // --- 結束颱風 ID 解析邏輯 ---
+                
+                elementIDs.add(elementID);
+                
+                const timeSeries = [];
+                let validCount = 0;
+                for (let j = VALUE_START_COL; j < VALUE_START_COL + TIME_STEPS; j++) {
+                    const value = parseFloat(cols[j]);
+                    if (!isNaN(value)) {
+                        timeSeries.push(value);
+                        validCount++;
+                    } else {
+                        timeSeries.push(null);
+                    }
+                }
+                
+                if (validCount < MIN_VALID_DATA_POINTS) {
+                    continue; 
+                } 
+
+                const existingData = dataMap[elementID] ? dataMap[elementID][typhoonKey] : null;
+
+                if (!dataMap[elementID]) dataMap[elementID] = {};
+                
+                dataMap[elementID][typhoonKey] = {
+                    typhoonName: typhoonName,
+                    typhoonID: typhoonID,
+                    timeSeries: timeSeries,
+                    groupKey: groupKey, 
+                    rpComponent: rpComponent, 
+                    color: existingData ? existingData.color : getRandomColor(1), 
+                    isChecked: existingData ? existingData.isChecked : false,    
+                    elementType: elementType,
+                    elementID: elementID 
+                };
+            }
+            
+            return Array.from(elementIDs);
+        }
+
+        function parseCsvData(content) {
+            const lines = content.trim().replace(/\r/g, '').split('\n').filter(line => line.trim() !== '');  
+            if (lines.length < 2) throw new Error("CSV 檔案內容不足。");
+
+            setTimeLabels();
+            const delimiter = detectDelimiter(lines);
+            const line2Cols = lines[1].trim().split(delimiter).map(c => c.trim());
+            const numCols = line2Cols.length;
+            
+            if (numCols < 3) throw new Error("CSV 檔案欄位不足，請檢查分隔符號或資料格式。");
+
+            let isWideFormat = false;
+            // 寬格式判斷：欄位數 >= 時間步數 + 3 (27)
+            if (numCols >= TIME_STEPS + 3) { 
+                isWideFormat = true;
+            } else if (numCols >= 6) {
+                // 長格式判斷：第 4 欄是時間步 (1-24) 且颱風 ID 符合格式
+                const timeStepCol = parseInt(line2Cols[3]);
+                const isTimeStepValid = !isNaN(timeStepCol) && timeStepCol >= 1 && timeStepCol <= TIME_STEPS;
+                const rpInfo = getReturnPeriodInfo(line2Cols[1]); // 依據您的檔案結構，ID 在第二欄 (index 1)
+                
+                // 檢查颱風 ID 是否在第二欄
+                if (!rpInfo) {
+                    // 如果第二欄沒有 ID 資訊，則嘗試檢查第一欄 (index 0)，這是為了兼容各種可能的長格式
+                    const rpInfoCol0 = getReturnPeriodInfo(line2Cols[0]); 
+                    if (isTimeStepValid && rpInfoCol0) {
+                        // 假設長格式是 ID, Name, Element, Time Step, ... Value
+                        // 這裡為了簡單，只要滿足 Long Format 的條件就執行 Long Format Parser，
+                        // 並讓 Long Format Parser 處理索引 (已在 parseLongFormat 中修正為 ID=1)
+                        isWideFormat = false;
+                    } else if (!isTimeStepValid && rpInfoCol0) {
+                        isWideFormat = true; // 有 ID 但不是時間步，仍為寬格式
+                    } else {
+                         throw new Error(`無法自動判斷檔案格式。請檢查資料欄位順序。`);
+                    }
+                } else if (isTimeStepValid) {
+                     // ID 在 Col 1, 且 Col 3 是時間步 -> 確定是長格式
+                     isWideFormat = false;
+                } else {
+                    isWideFormat = true; // 有 ID 但不是時間步 -> 確定是寬格式
+                }
+
+            } else {
+                throw new Error(`無法自動判斷檔案格式。偵測到 ${numCols} 欄，不符合寬格式(>=${TIME_STEPS+3}欄)或長格式(>=6欄)。`);
+            }
+            
+            const elementIDCandidate = line2Cols[2];
+            let elementType = (elementIDCandidate && elementIDCandidate.includes('.')) 
+                || lines[0].includes('管線') 
+                ? 'Conduit' 
+                : 'Junction';
+
+            if (isWideFormat) {
+                return parseWideFormat(lines, delimiter, elementType);
+            } else {
+                return parseLongFormat(lines, delimiter, elementType);
+            }
+        }
+
+
+        // -----------------------------------------------------------
+        // 檔案處理
+        // -----------------------------------------------------------
+        function handleFileSelect(event) {
+            const files = event.target.files;
+            if (files.length === 0) return;
+
+            timeLabels = []; 
+            availableYears = new Set();
+            currentSelectedJunctionIDs = []; 
+            currentSelectedConduitIDs = []; 
+            allTyphoonSearchInput.value = ''; // 檔案重傳時清除搜尋欄位
+
+            if (myChart) myChart.destroy();
+            
+            junctionSelect.innerHTML = '<option value="" disabled selected>請先上傳檔案...</option>';
+            conduitSelect.innerHTML = '<option value="" disabled selected>請先上傳檔案...</option>';
+            resetAfterIdDeselect(); 
+            
+            setSelectState(junctionSelect, false);
+            setSelectState(conduitSelect, false);
+
+            let filesProcessed = 0;
+            let fileError = false;
+            let allJunctionIDs = new Set();
+            let allConduitIDs = new Set();
+            
+            // 重置 parsedData，確保新檔案覆蓋舊數據
+            parsedData = { 'Junction': {}, 'Conduit': {} };
+
+            for (const file of files) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    try {
+                        let content = e.target.result;
+                        if (content.charCodeAt(0) === 0xFEFF) content = content.substring(1); 
+                        
+                        parseCsvData(content); // 此處會更新 parsedData 和 availableYears
+
+                        // 收集所有元件 ID
+                        Object.keys(parsedData.Junction).forEach(id => allJunctionIDs.add(id));
+                        Object.keys(parsedData.Conduit).forEach(id => allConduitIDs.add(id));
+                        
+                    } catch (error) {
+                        console.error(`檔案 ${file.name} 解析錯誤:`, error);
+                        fileError = true;
+                        showMessage(`檔案 ${file.name} 解析失敗：${error.message}`, 'error');
+                    } finally {
+                        filesProcessed++;
+                        if (filesProcessed === files.length) {
+                            finalizeFileLoading(fileError, allJunctionIDs, allConduitIDs);
+                        }
+                    }
+                };
+
+                reader.onerror = function() {
+                    filesProcessed++;
+                    fileError = true;
+                    showMessage(`檔案 ${file.name} 讀取失敗。`, 'error');
+                    if (filesProcessed === files.length) {
+                        finalizeFileLoading(fileError, allJunctionIDs, allConduitIDs);
+                    }
+                };
+
+                reader.readAsText(file);
+            }
+        }
+        
+        function isReturnPeriodTag(tag) {
+             return tag.startsWith('RP');
+        }
+
+        function finalizeFileLoading(hasError, allJunctionIDs, allConduitIDs) {
+            const junctionIDs = Array.from(allJunctionIDs).sort();
+            const conduitIDs = Array.from(allConduitIDs).sort();
+            
+            if (hasError && junctionIDs.length + conduitIDs.length === 0) {
+                 fileStatusElement.textContent = '所有檔案載入失敗，請檢查格式。';
+                 return;
+            }
+
+            populateSelect(junctionSelect, junctionIDs, junctionIDs.length > 0 ? '選擇人孔 ID...' : '無人孔數據');
+            populateSelect(conduitSelect, conduitIDs, conduitIDs.length > 0 ? '選擇管線 ID...' : '無管線數據');
+
+            setSelectState(junctionSelect, junctionIDs.length > 0);
+            setSelectState(conduitSelect, conduitIDs.length > 0);
+
+            // 統計總數據量
+            const rpTagsCount = Array.from(availableYears).filter(isReturnPeriodTag).length;
+            const realYearsCount = Array.from(availableYears).filter(y => !isReturnPeriodTag(y)).length;
+
+            let statusText = `成功載入：人孔數據 ${junctionIDs.length} 筆，管線數據 ${conduitIDs.length} 筆。`;
+            if (realYearsCount > 0) {
+                statusText += `共找到 ${realYearsCount} 個年份的颱風數據`;
+            }
+            if (rpTagsCount > 0) {
+                statusText += (realYearsCount > 0 ? '，' : '。') + `包含 ${rpTagsCount} 個回歸週期分類數據。`;
+            } else {
+                 statusText += '。';
+            }
+
+            fileStatusElement.textContent = statusText;
+            showMessage('所有檔案載入完成。請在 STEP 2 選擇元件 ID (可多選)。', 'success');
+        }
+
+        function populateSelect(selectElement, elementIDs, placeholder) {
+            selectElement.innerHTML = `<option value="" disabled selected>${placeholder}</option>`;
+            elementIDs.forEach(id => {
+                const option = document.createElement('option');
+                option.value = id;
+                option.textContent = id;
+                selectElement.appendChild(option);
+            });
+        }
+
+
+        // -----------------------------------------------------------
+        // 互動邏輯 & 圖表繪製
+        // -----------------------------------------------------------
+        function handleElementSelect(elementType) {
+            const currentSelect = elementType === 'Junction' ? junctionSelect : conduitSelect;
+            const selectedOptions = Array.from(currentSelect.selectedOptions);
+            const selectedIDs = selectedOptions.map(option => option.value);
+
+            // 關鍵：只更新自己，保留另一個的狀態
+            if (elementType === 'Junction') {
+                currentSelectedJunctionIDs = selectedIDs;
+            } else {
+                currentSelectedConduitIDs = selectedIDs;
+            }
+            
+            const allSelectedIDs = [...currentSelectedJunctionIDs, ...currentSelectedConduitIDs];
+            
+            if (allSelectedIDs.length === 0) {
+                resetAfterIdDeselect(); 
+                return;
+            }
+            
+            // 啟用 Step 3/4 元素
+            setSelectState(yearSelect, true);
+            setSelectState(allTyphoonSearchInput, true);
+            setSelectState(drawChartButton, true);
+            setSelectState(toggleDataLabelsButton, true); 
+            setSelectState(selectYearAllButton, false); 
+
+            populateYearSelect(); 
+            
+            // 核心修改: 重新選擇元件 ID 時，保留並應用 STEP 3 的颱風搜尋關鍵字
+            const currentSearchTerm = allTyphoonSearchInput.value.toLowerCase().trim();
+            renderAllTyphoonCheckboxes(currentSearchTerm); 
+            
+            
+            yearSelect.selectedIndex = 0; 
+            yearTyphoonCheckboxesContainer.innerHTML = '<p class="text-gray-400">請在 4. 選擇年份/回歸週期</p>';
+            
+            const junctionCount = currentSelectedJunctionIDs.length;
+            const conduitCount = currentSelectedConduitIDs.length;
+
+            const selectedText = `已選擇 人孔 ID: ${junctionCount} 個，管線 ID: ${conduitCount} 個。`;
+            showMessage(selectedText + '請在 3. 或 4. 選擇數據進行繪圖。', 'info');
+
+            updateChart(); 
+        }
+
+        function getAllSelectedElementsData() {
+            const allDataMap = {}; 
+            
+            const process = (type, ids) => {
+                ids.forEach(id => {
+                    const elementData = parsedData[type][id];
+                    if (elementData) {
+                        Object.entries(elementData).forEach(([typhoonKey, data]) => {
+                             const uniqueKey = `${type}_${id}_${typhoonKey}`;
+                             const labelPrefix = (type === 'Junction' ? '[J:' : '[C:') + id + ']';
+                             
+                             let yearOrRpInfo;
+                             if (data.groupKey.startsWith('RP')) {
+                                 // 回歸週期數據：顯示基礎標籤 + 鋒面
+                                 const rpCode = data.groupKey.substring(2);
+                                 const baseLabel = RETURN_PERIOD_MAP[rpCode];
+                                 const component = data.rpComponent;
+                                 yearOrRpInfo = `${baseLabel} (${component})`; 
+                             } else {
+                                 // 實際年份數據：顯示年份
+                                 yearOrRpInfo = `[${data.groupKey}]`; 
+                             }
+
+                             const chartLabel = `${labelPrefix} ${data.typhoonName} (${data.typhoonID}) ${yearOrRpInfo}`;
+                             
+                             allDataMap[uniqueKey] = { 
+                                 ...data, 
+                                 elementID: id,
+                                 uniqueKey: uniqueKey, 
+                                 chartLabel: chartLabel // 包含所有資訊的完整標籤
+                             };
+                        });
+                    }
+                });
+            };
+            
+            // 關鍵：同時處理兩種元件的選取
+            process('Junction', currentSelectedJunctionIDs);
+            process('Conduit', currentSelectedConduitIDs);
+            return allDataMap;
+        }
+
+        /**
+         * 填充 STEP 4 年份/回歸週期下拉選單
+         */
+        function populateYearSelect() {
+            const allSelectedData = getAllSelectedElementsData();
+            yearSelect.innerHTML = `<option value="" disabled selected>選擇年份/回歸週期...</option>`;
+
+            const rpGroupMap = {}; // Key: 'RP01', Value: Set of components ('前', '中', '後')
+            const yearGroupMap = new Map(); // Key: '2024', Value: Count of data series
+
+            Object.values(allSelectedData).forEach(data => {
+                const key = data.groupKey;
+                
+                if (key.startsWith('RP')) {
+                    if (!rpGroupMap[key]) {
+                        rpGroupMap[key] = new Set();
+                    }
+                    if (data.rpComponent) {
+                        rpGroupMap[key].add(data.rpComponent);
+                    }
+                } else if (!isNaN(parseInt(key))) { // Real year
+                    yearGroupMap.set(key, (yearGroupMap.get(key) || 0) + 1);
+                }
+            });
+
+            // 1. 處理回歸週期 (RP) - 顯示在最前面
+            const rpKeys = Object.keys(rpGroupMap).sort(); // Sort RP tags (RP01, RP02, ...)
+            
+            rpKeys.forEach(rpKey => {
+                const components = Array.from(rpGroupMap[rpKey]); 
+                if (components.length === 0) return;
+                
+                const rpCode = rpKey.substring(2); 
+                const baseLabel = RETURN_PERIOD_MAP[rpCode];
+                
+                // 排序並格式化 [前, 中, 後]
+                const sortedComponents = [];
+                if (components.includes('前')) sortedComponents.push('前');
+                if (components.includes('中')) sortedComponents.push('中');
+                if (components.includes('後')) sortedComponents.push('後');
+
+                // 輸出為您要求的格式： 常態分布頻率 5 年回歸週期(前、中、後)
+                const componentText = sortedComponents.join('、');
+                const fullLabel = `${baseLabel} (${componentText})`;
+                
+                const option = document.createElement('option');
+                option.value = rpKey; // 設為 RPXX
+                option.textContent = fullLabel;
+                option.classList.add('font-bold', 'text-red-700'); 
+                yearSelect.appendChild(option);
+            });
+
+            // 2. 處理實際年份 (Year) - 遞減排序
+            const years = Array.from(yearGroupMap.keys()).sort((a, b) => parseInt(b) - parseInt(a));
+            years.forEach(yearString => {
+                const typhoonCount = yearGroupMap.get(yearString);
+                if (typhoonCount > 0) {
+                    const option = document.createElement('option');
+                    option.value = yearString; // 設為 2024
+                    option.textContent = `${yearString} 年 (${typhoonCount} 場歷線)`;
+                    option.classList.add('font-bold', 'text-indigo-700'); 
+                    yearSelect.appendChild(option);
+                }
+            });
+        }
+
+        function renderAllTyphoonCheckboxes(searchTerm = '') {
+            allTyphoonCheckboxesContainer.innerHTML = '';
+            const allSelectedData = getAllSelectedElementsData();
+            const typhoons = Object.values(allSelectedData);
+
+            typhoons.sort((a, b) => {
+                // 回歸週期在前，年份在後
+                const isRpA = isReturnPeriodTag(a.groupKey);
+                const isRpB = isReturnPeriodTag(b.groupKey);
+
+                if (isRpA !== isRpB) return isRpB - isRpA; // RP在前
+
+                // 同類型的，按 groupKey 排序
+                if (a.groupKey !== b.groupKey) {
+                    // 年份按新舊排序
+                    if (!isRpA) return b.groupKey.localeCompare(a.groupKey); 
+                    // RP按編號排序
+                    return a.groupKey.localeCompare(b.groupKey); 
+                }
+
+                if (a.elementType !== b.elementType) return a.elementType.localeCompare(b.elementType);
+                if (a.elementID !== b.elementID) return a.elementID.localeCompare(b.elementID);
+                return a.chartLabel.localeCompare(b.chartLabel);
+            });
+
+            let count = 0;
+            typhoons.forEach(data => {
+                const labelText = data.chartLabel;
+                
+                if (searchTerm && !labelText.toLowerCase().includes(searchTerm.toLowerCase())) {
+                    return;
+                }
+                
+                const div = document.createElement('div');
+                div.className = 'flex items-center space-x-2';
+                
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.id = `all-typhoon-${data.uniqueKey}`;
+                input.value = data.uniqueKey;
+                input.name = 'all-typhoon';
+                input.className = 'form-checkbox h-4 w-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500';
+                
+                // 讀取持久化的勾選狀態
+                const originalData = parsedData[data.elementType][data.elementID][`${data.typhoonName}_${data.typhoonID}_${data.groupKey}`];
+                input.checked = originalData.isChecked || false; 
+
+                input.onchange = function() {
+                    const originalDataOnchange = parsedData[data.elementType][data.elementID][`${data.typhoonName}_${data.typhoonID}_${data.groupKey}`];
+                    if (originalDataOnchange) {
+                         originalDataOnchange.isChecked = this.checked; 
+                    }
+                    
+                    // 同步到年份篩選區
+                    const yearCheckbox = document.getElementById(`year-typhoon-${data.uniqueKey}`);
+                    if (yearCheckbox) {
+                        yearCheckbox.checked = this.checked;
+                    }
+                    
+                    updateChart();
+                };
+
+                const label = document.createElement('label');
+                label.htmlFor = `all-typhoon-${data.uniqueKey}`;
+                label.textContent = labelText;
+                label.className = 'text-gray-800 cursor-pointer hover:text-indigo-600 transition text-sm';
+
+                div.appendChild(input);
+                div.appendChild(label);
+                allTyphoonCheckboxesContainer.appendChild(div);
+                count++;
+            });
+            
+            if (count === 0 && searchTerm) {
+                allTyphoonCheckboxesContainer.innerHTML = `<p class="text-gray-400">找不到包含 "${searchTerm}" 的數據。</p>`;
+            } else if (count === 0) {
+                 allTyphoonCheckboxesContainer.innerHTML = '<p class="text-gray-400">請先選擇人孔或管線 ID</p>';
+            }
+        }
+        
+        function filterAllTyphoons() {
+            const searchTerm = allTyphoonSearchInput.value.toLowerCase().trim();
+            renderAllTyphoonCheckboxes(searchTerm);
+            updateChart(); 
+        }
+
+        function handleYearSelect() {
+            const selectedGroupKey = yearSelect.value;
+            const selectedOptionText = yearSelect.options[yearSelect.selectedIndex].text;
+            document.getElementById('yearSelectionLabel').textContent = `所選 ${selectedGroupKey.startsWith('RP') ? '週期' : '年份'} 數據：`;
+
+            const allSelectedData = getAllSelectedElementsData();
+            if (!selectedGroupKey || Object.keys(allSelectedData).length === 0) return;
+
+            const filteredTyphoons = {};
+            
+            Object.values(allSelectedData).forEach(data => {
+                if (data.groupKey === selectedGroupKey) {
+                    filteredTyphoons[data.uniqueKey] = data;
+                }
+            });
+
+            renderYearTyphoonCheckboxes(filteredTyphoons, selectedOptionText);
+            
+            const hasData = Object.keys(filteredTyphoons).length > 0;
+            setSelectState(selectYearAllButton, hasData); 
+        }
+
+        function renderYearTyphoonCheckboxes(filteredTyphoons, groupLabel) {
+            yearTyphoonCheckboxesContainer.innerHTML = '';
+            
+            const typhoonKeys = Object.keys(filteredTyphoons).sort((a, b) => {
+                 const dataA = filteredTyphoons[a];
+                 const dataB = filteredTyphoons[b];
+                 if (dataA.elementType !== dataB.elementType) return dataA.elementType.localeCompare(dataB.elementType);
+                 if (dataA.elementID !== dataB.elementID) return dataA.elementID.localeCompare(dataB.elementID);
+                 return dataA.chartLabel.localeCompare(dataB.chartLabel);
+            });
+
+            if (typhoonKeys.length === 0) {
+                yearTyphoonCheckboxesContainer.innerHTML = `<p class="text-red-600 font-medium">所選 ${groupLabel} 下無數據。</p>`;
+                return;
+            }
+            
+            typhoonKeys.forEach(uniqueKey => {
+                const data = filteredTyphoons[uniqueKey];
+                const labelText = data.chartLabel; 
+                
+                const div = document.createElement('div');
+                div.className = 'flex items-center space-x-2';
+                
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.id = `year-typhoon-${uniqueKey}`;
+                input.value = uniqueKey;
+                input.name = 'year-typhoon';
+                const isRP = isReturnPeriodTag(data.groupKey);
+                input.className = `form-checkbox h-4 w-4 ${isRP ? 'text-red-600' : 'text-green-600'} border-gray-300 rounded focus:ring-green-500`;
+                
+                // 讀取持久化的勾選狀態
+                const originalData = parsedData[data.elementType][data.elementID][`${data.typhoonName}_${data.typhoonID}_${data.groupKey}`];
+                input.checked = originalData.isChecked || false;
+                
+                input.onchange = function() {
+                    const originalDataOnchange = parsedData[data.elementType][data.elementID][`${data.typhoonName}_${data.typhoonID}_${data.groupKey}`];
+                    if (originalDataOnchange) {
+                         originalDataOnchange.isChecked = this.checked; 
+                    }
+                    
+                    // 同步到所有數據篩選區
+                    const allCheckbox = document.getElementById(`all-typhoon-${uniqueKey}`);
+                    if (allCheckbox) {
+                        allCheckbox.checked = this.checked;
+                    }
+                    updateChart(); 
+                };
+
+                const label = document.createElement('label');
+                label.htmlFor = `year-typhoon-${uniqueKey}`;
+                label.textContent = labelText;
+                label.className = 'text-gray-800 cursor-pointer hover:text-green-600 transition text-sm';
+
+                div.appendChild(input);
+                div.appendChild(label);
+                yearTyphoonCheckboxesContainer.appendChild(div);
+            });
+        }
+        
+        function toggleSelectYearAll() {
+            const checkboxes = document.querySelectorAll('#yearTyphoonCheckboxes input[type="checkbox"]');
+            if (checkboxes.length === 0) return;
+
+            const allChecked = Array.from(checkboxes).every(cb => cb.checked);
+            const newCheckedState = !allChecked; 
+
+            checkboxes.forEach(cb => {
+                cb.checked = newCheckedState;
+                const uniqueKey = cb.value;
+                const allSelectedData = getAllSelectedElementsData();
+                const data = allSelectedData[uniqueKey];
+                
+                if (data) {
+                    const originalData = parsedData[data.elementType][data.elementID][`${data.typhoonName}_${data.typhoonID}_${data.groupKey}`];
+                    if (originalData) {
+                         originalData.isChecked = newCheckedState;
+                    }
+                    
+                    const allCheckbox = document.getElementById(`all-typhoon-${uniqueKey}`);
+                    if (allCheckbox) {
+                        allCheckbox.checked = newCheckedState;
+                    }
+                }
+            });
+
+            // 更新 "顯示所有數據" 區塊的勾選狀態
+            renderAllTyphoonCheckboxes(allTyphoonSearchInput.value.toLowerCase().trim());
+            updateChart(); 
+        }
+
+        function toggleDataLabels() {
+            if (!myChart) return;
+            
+            isDataLabelsVisible = !isDataLabelsVisible;
+            
+            // 由於 chart.js v4+ 版本要求 datalabels 的配置需要在 dataset 級別或 plugins 級別設置，
+            // 這裡同時更新 dataset 和 plugins 級別的 display 屬性
+            myChart.data.datasets.forEach(dataset => {
+                // 檢查 datalabels 屬性是否存在，如果不存在則跳過或初始化
+                if (dataset.datalabels) {
+                    dataset.datalabels.display = isDataLabelsVisible;
+                }
+            });
+
+            // 設置全域 datalabels 狀態，防止被其他配置覆蓋
+            if (myChart.options.plugins.datalabels) {
+                myChart.options.plugins.datalabels.display = isDataLabelsVisible;
+            }
+            
+            myChart.update();
+            
+            const state = isDataLabelsVisible ? '隱藏' : '顯示';
+            toggleDataLabelsButton.textContent = `顯示/隱藏 數值 (${state})`;
+            showMessage(`已${isDataLabelsVisible ? '顯示' : '隱藏'}圖表上的數據數值。`, 'info');
+        }
+        
+        // -----------------------------------------------------------
+        // 圖表繪製
+        // -----------------------------------------------------------
+        function updateChart() {
+            const allSelectedData = getAllSelectedElementsData();
+            if (Object.keys(allSelectedData).length === 0) {
+                if (myChart) myChart.destroy();
+                // 即使沒有數據，也渲染一個空的圖表，避免錯誤
+                renderChart([], '人孔/管線歷線圖 - (未選擇數據)'); 
+                showMessage('請先選擇元件 ID。', 'error');
+                return;
+            }
+
+            const selectedTyphoons = [];
+            Object.values(allSelectedData).forEach(data => {
+                 // 使用 data.typhoonKey 組合來確保取到正確的原始數據
+                 const originalData = parsedData[data.elementType][data.elementID][`${data.typhoonName}_${data.typhoonID}_${data.groupKey}`];
+                 if (originalData && originalData.isChecked) {
+                      selectedTyphoons.push({
+                            timeSeries: originalData.timeSeries,
+                            color: originalData.color,
+                            chartLabel: data.chartLabel 
+                      });
+                 }
+            });
+
+            if (selectedTyphoons.length === 0) {
+                if (myChart) myChart.destroy();
+                showMessage('請在 STEP 3 或 STEP 4 中選擇至少一個颱風進行繪製。', 'info');
+                renderChart([], '人孔/管線歷線圖 - (未選擇數據)'); 
+                return;
+            }
+
+            const selectedLabels = selectedTyphoons.map(data => data.chartLabel);
+            let chartTitle;
+            
+            if (selectedLabels.length === 1) {
+                chartTitle = selectedLabels[0];
+            } else {
+                const firstLabel = selectedLabels[0];
+                chartTitle = `歷線圖 (共 ${selectedLabels.length} 筆): ${firstLabel.substring(0, firstLabel.indexOf(']') + 1)}...`;
+            }
+
+            const datasets = selectedTyphoons.map(data => {
+                return {
+                    label: data.chartLabel, 
+                    data: data.timeSeries,
+                    borderColor: data.color,
+                    backgroundColor: data.color.replace(/, 1\)$/, ', 0.1)'), 
+                    tension: 0.2, 
+                    borderWidth: 2,
+                    pointRadius: 4,
+                    pointHoverRadius: 6,
+                    datalabels: { 
+                        display: isDataLabelsVisible, 
+                        align: 'end',    
+                        anchor: 'center',  
+                        offset: 5,         
+                        formatter: (value) => value === null ? '' : value.toFixed(2), // 數值精確到小數點後兩位
+                        color: data.color,
+                        font: { weight: 'bold', size: 9.5 } 
+                    }
+                };
+            });
+            
+            renderChart(datasets, chartTitle); 
+            
+            const junctionCount = currentSelectedJunctionIDs.length;
+            const conduitCount = currentSelectedConduitIDs.length;
+            let statusText = `成功繪製 ${selectedTyphoons.length} 筆歷線。`;
+            if (junctionCount > 0) statusText += ` (人孔: ${junctionCount} 個)`;
+            if (conduitCount > 0) statusText += ` (管線: ${conduitCount} 個)`;
+            showMessage(statusText, 'success');
+        }
+
+        function renderChart(datasets, titleText) {
+            const ctx = document.getElementById('timeSeriesChart').getContext('2d');
+            
+            if (myChart) {
+                myChart.destroy();
+            }
+
+            const allValues = datasets.flatMap(d => d.data.filter(v => v !== null && isFinite(v)));
+            
+            let minValue = allValues.length > 0 ? Math.min(...allValues) : 0;
+            let maxValue = allValues.length > 0 ? Math.max(...allValues) : 1; 
+            
+            const dataRange = maxValue - minValue;
+            const buffer = dataRange * 0.05; 
+            
+            let finalYMin, finalYMax;
+
+            if (dataRange === 0) {
+                finalYMin = Math.round((minValue - 0.05) * 1000) / 1000;
+                finalYMax = Math.round((maxValue + 0.05) * 1000) / 1000;
+            } else {
+                finalYMin = Math.round((minValue - buffer) * 1000) / 1000;
+                finalYMax = Math.round((maxValue + buffer) * 1000) / 1000;
+            }
+            
+            if (finalYMax - finalYMin < 0.01) {
+                const avg = (finalYMax + finalYMin) / 2;
+                finalYMin = avg - 0.01;
+                finalYMax = avg + 0.01;
+            }
+
+
+            myChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: timeLabels,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    onClick: (e, elements) => {
+                        if (elements.length > 0) {
+                            const firstElement = elements[0];
+                            const dataset = myChart.data.datasets[firstElement.datasetIndex];
+                            const dataIndex = firstElement.index;
+
+                            const label = dataset.label; 
+                            const time = myChart.data.labels[dataIndex]; 
+                            const value = dataset.data[dataIndex]; 
+                            const isJunctionData = label.includes('[J:');
+
+                            const unitText = isJunctionData ? '水位' : '數值'; 
+                            const unitSymbol = isJunctionData ? 'm' : '';
+
+                            if (value !== null) {
+                                showMessage(
+                                    `該點資訊 - ${label}：時間 ${time} (時)，${unitText} ${value.toFixed(3)} ${unitSymbol}`, 
+                                    'info'
+                                );
+                                
+                                myChart.data.datasets.forEach(d => {
+                                    // 確保點半徑是陣列，以便單獨標記
+                                    d.pointRadius = Array.isArray(d.pointRadius) ? Array(d.data.length).fill(4) : Array(d.data.length).fill(4);
+                                });
+                                
+                                // 標記被點擊的點
+                                if (!Array.isArray(dataset.pointRadius)) {
+                                    dataset.pointRadius = Array(dataset.data.length).fill(4);
+                                }
+                                dataset.pointRadius[dataIndex] = 7;
+                                myChart.update();
+                            }
+                        } else {
+                            // 點擊圖表空白處時重置所有點
+                            myChart.data.datasets.forEach(d => {
+                                d.pointRadius = Array.isArray(d.pointRadius) ? Array(d.data.length).fill(4) : 4;
+                            });
+                            myChart.update();
+                        }
+                    },
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: titleText, 
+                            font: { size: 18, weight: 'bold' }
+                        },
+                        legend: {
+                            position: 'bottom',
+                            labels: { font: { size: 12 } }
+                        },
+                        datalabels: { 
+                            display: isDataLabelsVisible,
+                        },
+                        tooltip: { mode: 'index', intersect: false }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: '時間 (時)',
+                                font: { weight: 'bold' }
+                            }
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: '數值 (m / cms)', 
+                                font: { weight: 'bold' }
+                            },
+                            beginAtZero: false, 
+                            min: finalYMin,     
+                            max: finalYMax,     
+                            ticks: {
+                                stepSize: (finalYMax - finalYMin) / 8 > 0.001 ? (finalYMax - finalYMin) / 8 : 0.1, 
+                                callback: function(value) {
+                                    return value.toFixed(3) + ''; 
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        // 綁定事件監聽器
+        document.addEventListener('DOMContentLoaded', () => {
+            // 初始化狀態
+            finalizeFileLoading(false, new Set(), new Set()); 
+            toggleDataLabelsButton.textContent = `顯示/隱藏 數值 (${isDataLabelsVisible ? '隱藏' : '顯示'})`; 
+            fileInput.addEventListener('change', handleFileSelect); 
+        });
+    </script>
+</body>
+</html>
